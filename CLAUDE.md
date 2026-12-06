@@ -15,7 +15,7 @@ They overlap more than they look like they should — see "Non-obvious overlaps"
 
 ## Design pattern per fix
 `fixes/<id>/fix.yaml` (metadata/risk/category/description) + up to four scripts:
-- `detect.sh` — 0 = problem present, 1 = not needed, 2 = can't tell
+- `detect.sh` — 0 = problem present, 1 = not needed, 2 = can't tell, **4 = available**: an option or improvement, not a fault (status "available", offered with Apply but not counted as needed; `nightfall-default`, and `zram-swap` unless swap is on eMMC). Detect the *condition* (does the thing work, is the problem there), never "is our rule or service installed" — that is verify's job — and identify hardware by PCI id or capability bits, not by slot or device name. An audit on the x360 (2026-12-06) found eight detects that got this wrong.
 - `verify.sh` — 0 = our fix is in place and working, **3 = desired state holds but something ELSE achieved it** (not "our fix"). This exists because of a real incident: the IPU3 IOMMU fix's `verify` saw a safe `identity` domain on a stock kernel — mainline's own VT-d quirk did it, no bootloader parameter was ever added — and would have wrongly reported "applied." Keeping `detect`/`verify` conceptually separate ("problem exists" vs "our fix is installed") is deliberate, not incidental.
 - `apply.sh` / `revert.sh`
 - Convention: `SUDO="${FIXER_SUDO:-sudo}"`, never bare `sudo`. Under the GUI this

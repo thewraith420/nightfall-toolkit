@@ -1,6 +1,6 @@
 id: zram-swap
 category: system
-name: Compressed RAM swap instead of swapping to eMMC
+name: Compressed RAM swap (zram)
 risk: low
 reverts_cleanly: true
 applies_to:

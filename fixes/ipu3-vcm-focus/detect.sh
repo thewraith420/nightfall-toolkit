@@ -6,6 +6,15 @@ set -uo pipefail
 # when run by hand (set -u would otherwise kill it outright, which reads
 # as "not needed" - a quiet wrong answer rather than a loud one).
 FIXER_REPO="${FIXER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+# The ak7375 only sits behind an IPU3 CIO2 (8086:9d32). Without one this is
+# not applicable - and must not read "cannot tell" just because media-ctl is
+# not installed, as it did on an HP x360 with only a USB camera.
+PCI_DEVICES="${PCI_DEVICES:-/sys/bus/pci/devices}"
+cio2=0
+for d in "$PCI_DEVICES"/*; do
+    [ "$(cat "$d/vendor" 2>/dev/null):$(cat "$d/device" 2>/dev/null)" = "0x8086:0x9d32" ] && { cio2=1; break; }
+done
+[ "$cio2" = 1 ] || exit 1
 VCM=$("$FIXER_REPO/lib/find-subdev.sh" ak7375) || exit 2
 [ -n "$VCM" ] || exit 1          # no VCM on this machine: not applicable
 

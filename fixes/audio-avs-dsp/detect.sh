@@ -59,9 +59,17 @@ fi
 # SAFETY: never touch a working setup. If a real analog output already exists,
 # the current driver is fine - stand down. Needs the session to ask PipeWire;
 # if we cannot, report "cannot tell" rather than applying blind.
-command -v pactl >/dev/null 2>&1 || exit 2
+# pactl first; Ubuntu 26.04 no longer installs it by default, so fall back to
+# pw-cli, which ships with PipeWire itself. Both list sink node names
+# (alsa_output....). Neither: cannot tell.
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-SINKS=$(pactl list short sinks 2>/dev/null) || exit 2
+if command -v pactl >/dev/null 2>&1; then
+    SINKS=$(pactl list short sinks 2>/dev/null) || exit 2
+elif command -v pw-cli >/dev/null 2>&1; then
+    SINKS=$(pw-cli ls Node 2>/dev/null | sed -n 's/.*node\.name = "\(alsa_output[^"]*\)".*/\1/p') || exit 2
+else
+    exit 2
+fi
 if printf '%s\n' "$SINKS" | grep -iE "alsa_output" | grep -qivE "hdmi|monitor|null|dummy"; then
     exit 1   # a working analog output already exists
 fi

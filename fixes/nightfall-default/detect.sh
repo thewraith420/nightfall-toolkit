@@ -82,4 +82,6 @@ fi
 
 echo "Nightfall booted this machine from a tap, so its display and touch work."
 echo "It can safely be made the entry GRUB boots on its own."
-exit 0
+# 4 = available: an option, not a fault. GRUB booting the distro by default is
+# not broken, so this must not be counted as a needed fix.
+exit 4

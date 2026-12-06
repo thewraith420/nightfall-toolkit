@@ -55,6 +55,7 @@ RISK_STYLE = {"low": "success", "medium": "warning", "high": "error"}
 STATE_TEXT = {
     "applied": ("Applied", "success"),
     "needed": ("Needed", "warning"),
+    "available": ("Available", "accent"),
     "ok": ("Not needed", "dim-label"),
     "unknown": ("Unknown", "dim-label"),
 }
@@ -152,15 +153,15 @@ class FixRow(Adw.ExpanderRow):
     def show_status(self, state, detail):
         text, style = STATE_TEXT[state]
         self.state_label.set_label(text)
-        for s in ("success", "warning", "dim-label"):
+        for s in ("success", "warning", "accent", "dim-label"):
             self.state_label.remove_css_class(s)
         self.state_label.add_css_class(style)
-        self.risk_label.set_visible(state in ("needed", "unknown"))
+        self.risk_label.set_visible(state in ("needed", "available", "unknown"))
         if detail:
             # Plain text: row subtitles are Pango markup, and a check's
             # output can contain <, > or &.
             self.set_subtitle(GLib.markup_escape_text(detail.splitlines()[0]))
-        self.apply_btn.set_sensitive(state in ("needed", "unknown")
+        self.apply_btn.set_sensitive(state in ("needed", "available", "unknown")
                                      and self.fix.has("apply"))
         self.revert_btn.set_sensitive(state == "applied" and self.fix.has("revert"))
 

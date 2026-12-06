@@ -2,8 +2,9 @@
 # exit 0 = this fix is in place, 1 = it is not,
 #      3 = the ImgU is already safe, but not because of this fix
 set -uo pipefail
-IMGU=/sys/bus/pci/devices/0000:00:05.0
-[ -d "$IMGU" ] || exit 1
+IMGU="${IMGU:-/sys/bus/pci/devices/0000:00:05.0}"
+# The IPU3 ImgU by PCI id: an IPU6 at the same slot on newer chips is not it.
+[ "$(cat "$IMGU/vendor" 2>/dev/null):$(cat "$IMGU/device" 2>/dev/null)" = "0x8086:0x1919" ] || exit 1
 TYPE=$(cat "$IMGU/iommu_group/type" 2>/dev/null || echo none)
 case "$TYPE" in
     identity)

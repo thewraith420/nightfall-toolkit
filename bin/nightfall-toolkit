@@ -77,6 +77,7 @@ RED, GREEN, YELLOW, BLUE = "\033[31m", "\033[32m", "\033[33m", "\033[34m"
 STATE_STYLE = {
     "applied": (GREEN, "applied"),
     "needed": (YELLOW, "NEEDED"),
+    "available": (BLUE, "available"),
     "ok": (DIM, "not needed"),
     "unknown": (DIM, "unknown"),
 }
@@ -114,7 +115,7 @@ def cmd_status(args, machine, fixes, c):
         return 0
 
     other = len(fixes) - len(applicable)
-    needed = 0
+    needed = available = 0
     for label, group in by_category(applicable):
         print(c(f"{label}", BOLD))
         for fix in group:
@@ -122,9 +123,11 @@ def cmd_status(args, machine, fixes, c):
             col, lab = STATE_STYLE[state]
             if state == "needed":
                 needed += 1
+            elif state == "available":
+                available += 1
             state_label = f"{lab:>10}"
             print(f"  {c(state_label, col)}  {fix.id:<28} {fix.name}")
-            if detail and state in ("needed", "unknown"):
+            if detail and state in ("needed", "available", "unknown"):
                 for line in detail.splitlines()[:2]:
                     print(f"              {c(line, DIM)}")
         print()
@@ -132,6 +135,9 @@ def cmd_status(args, machine, fixes, c):
     print()
     if needed:
         print(f"{needed} fix(es) needed. Apply with: "
+              f"{c('nightfall-toolkit apply <id>', BOLD)}")
+    elif available:
+        print(f"Nothing needed. Items marked available are optional; apply with "
               f"{c('nightfall-toolkit apply <id>', BOLD)}")
     else:
         print(c("Everything applicable is already in place.", GREEN))

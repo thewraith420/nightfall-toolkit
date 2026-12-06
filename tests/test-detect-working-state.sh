@@ -71,5 +71,60 @@ expect "another rule already polls: not needed"                           1 ao
 rm "$T/rules/61-other.rules"; echo x > "$T/iio/iio:device0/name"
 expect "no cros-ec-accel: not applicable"                                 1 ao
 
+echo "=== tablet-mode-switch (by capability, not name) ==="
+TM="$REPO/fixes/tablet-mode-switch/detect.sh"
+stub systemctl 'exit 1'; stub busctl 'echo "b false"'
+tm() { env PATH="$P" INPUT_SYS="$T/input" IIO_SYS="$T/iio" "$@" "$TM"; }
+echo cros-ec-accel > "$T/iio/iio:device0/name"
+if [ -e /dev/uinput ]; then
+    input 1 0;  expect "accelerometer but no switch anywhere: needed"   0 tm
+    input 0 3;  expect "cros_ec_buttons-style lid+tablet bits: not needed"  1 tm
+    input 2;    expect "a switch not named Tablet Mode: not needed"         1 tm
+fi
+
+echo "=== IPU3 fixes identify hardware by PCI id ==="
+pci() { rm -rf "$T/pci/$1"; mkdir -p "$T/pci/$1/iommu_group"; echo "$2" > "$T/pci/$1/vendor"; echo "$3" > "$T/pci/$1/device"; echo DMA > "$T/pci/$1/iommu_group/type"; }
+pci imgu 0x8086 0x465d    # ADL IPU6 at 00:05.0
+expect "iommu: an IPU6 at the ImgU's slot is not it"        1 env IMGU="$T/pci/imgu" "$REPO/fixes/ipu3-imgu-iommu/detect.sh"
+echo identity > "$T/pci/imgu/iommu_group/type"   # mainline's VT-d quirk passes IPUs through
+expect "iommu verify: an IPU6 is not 'already safe'"        1 env IMGU="$T/pci/imgu" FIXER_REPO="$REPO" PROC_CMDLINE=/dev/null "$REPO/fixes/ipu3-imgu-iommu/verify.sh"
+echo DMA > "$T/pci/imgu/iommu_group/type"
+expect "grableak: an IPU6 is not an ImgU"                   1 env IMGU="$T/pci/imgu" "$REPO/fixes/ipu3-imgu-grableak/detect.sh"
+pci imgu 0x8086 0x1919
+expect "iommu: a real ImgU in a DMA domain is flagged"      0 env IMGU="$T/pci/imgu" PROC_CMDLINE=/dev/null FIXER_REPO="$REPO" "$REPO/fixes/ipu3-imgu-iommu/detect.sh"
+pci cio2 0x8086 0xa0f0    # Wi-Fi at 00:14.3 on newer chips
+expect "ipu3-camera: Wi-Fi at the CIO2's slot is not it"    1 env CIO2="$T/pci/cio2" "$REPO/fixes/ipu3-camera/detect.sh"
+rm -rf "$T/pci"; pci wifi 0x8086 0xa0f0
+expect "vcm: no CIO2 means not applicable, not 'cannot tell'" 1 env PCI_DEVICES="$T/pci" PATH="/usr/bin:/bin" "$REPO/fixes/ipu3-vcm-focus/detect.sh"
+
+echo "=== zram-swap: needed only for eMMC, otherwise available ==="
+ZR="$REPO/fixes/zram-swap/detect.sh"
+stub modinfo 'exit 0'; stub findmnt "echo \"\$FINDMNT_SRC\""
+swaps() { printf 'Filename\tType\tSize\tUsed\tPriority\n' > "$T/swaps"; [ $# -gt 0 ] && printf '%s\t%s\t4194304\t0\t-2\n' "$1" "$2" >> "$T/swaps"; }
+zr() { env PATH="$P" MODINFO="$T/bin/modinfo" PROC_SWAPS="$T/swaps" ZRAM_GENERATOR_CONF="$T/none" SYSTEMD_SYSTEM_DIR="$T/none" "$@" "$ZR"; }
+swaps /dev/mmcblk0p3 partition;  expect "swap partition on eMMC: needed"        0 zr
+swaps /swap.img file;            expect "swap file on eMMC: needed"             0 zr FINDMNT_SRC=/dev/mmcblk1p2
+swaps /swap.img file;            expect "swap file on UFS (sda): available"     4 zr FINDMNT_SRC=/dev/sda2
+swaps;                           expect "no swap at all: available"             4 zr
+swaps /dev/zram0 partition;      expect "zram already swapping: not needed"     1 zr
+mkdir -p "$T/units"; : > "$T/units/zramswap.service"; swaps /dev/zram0 partition
+expect "hand-rolled zram unit: needed (it races the module)" 0 zr SYSTEMD_SYSTEM_DIR="$T/units"
+
+echo "=== nightfall-default is an option, not a fault ==="
+ND="$REPO/fixes/nightfall-default/detect.sh"
+printf 'GRUB_DEFAULT=0\n' > "$T/grub"; printf '### BEGIN nightfall-boot-manager ###\n' > "$T/custom.cfg"
+printf 'outcome: booted user selection\nchosen_by=user\n' > "$T/nf.log"
+expect "proven Nightfall, distro default: available (4)"     4 env GRUB_DEFAULT_FILE="$T/grub" CUSTOM_CFG="$T/custom.cfg" NIGHTFALL_LOG="$T/nf.log" "$ND"
+
+echo "=== registry: exit 4 is the available state ==="
+mkdir -p "$T/fx/opt"; printf 'id: opt\ncategory: system\nname: x\n' > "$T/fx/opt/fix.yaml"
+printf '#!/bin/sh\nexit 4\n' > "$T/fx/opt/detect.sh"; chmod +x "$T/fx/opt/detect.sh"
+st=$(python3 -c "
+import sys; sys.path.insert(0, '$REPO/lib')
+from pathlib import Path
+from registry import Fix
+print(Fix.load(Path('$T/fx/opt')).status()[0])")
+[ "$st" = available ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  registry maps exit 4 to '$st', want available"; }
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

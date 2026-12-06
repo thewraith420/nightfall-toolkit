@@ -8,7 +8,9 @@ set -uo pipefail
 FIXER_REPO="${FIXER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 
 # Applicable only where an IPU3 CIO2 exists with a supported sensor.
-[ -d /sys/bus/pci/devices/0000:00:14.3 ] || exit 1
+# The IPU3 CIO2 by PCI id; on newer chips 00:14.3 is the Wi-Fi.
+CIO2="${CIO2:-/sys/bus/pci/devices/0000:00:14.3}"
+[ "$(cat "$CIO2/vendor" 2>/dev/null):$(cat "$CIO2/device" 2>/dev/null)" = "0x8086:0x9d32" ] || exit 1
 SENSOR=""
 for s in imx319 imx355; do
     [ -n "$("$FIXER_REPO/lib/find-subdev.sh" "$s" 2>/dev/null)" ] && SENSOR="$s" && break

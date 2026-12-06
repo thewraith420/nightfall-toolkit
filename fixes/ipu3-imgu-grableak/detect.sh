@@ -6,7 +6,9 @@ set -uo pipefail
 # when run by hand (set -u would otherwise kill it outright, which reads
 # as "not needed" - a quiet wrong answer rather than a loud one).
 FIXER_REPO="${FIXER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
-[ -d /sys/bus/pci/devices/0000:00:05.0 ] || exit 1     # no ImgU
+# By PCI id, not by slot: newer Intel chips put an IPU6 at 00:05.0.
+IMGU="${IMGU:-/sys/bus/pci/devices/0000:00:05.0}"
+[ "$(cat "$IMGU/vendor" 2>/dev/null):$(cat "$IMGU/device" 2>/dev/null)" = "0x8086:0x1919" ] || exit 1   # no IPU3 ImgU
 
 # Already replaced by a DKMS build of ours?
 #

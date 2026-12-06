@@ -232,6 +232,8 @@ class Fix:
         Returns (state, detail) where state is one of:
             applied     verify says the fix is in place
             needed      detect says the problem is present, fix not applied
+            available   an optional improvement or preference this machine
+                        can take (detect exit 4); offered, not a problem
             ok          the problem is not present (nothing to do)
             unknown     could not determine
         """
@@ -253,6 +255,11 @@ class Fix:
                 return "needed", out
             if code == 1:
                 return "ok", out
+            if code == 4:
+                # Not a fault: an option (make Nightfall the default) or an
+                # improvement (zram on fast storage). Counting these as
+                # "needed" told the x360 it had problems it did not have.
+                return "available", out
             return "unknown", out
         return "unknown", "no detect script"
 
