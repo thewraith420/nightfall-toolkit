@@ -164,5 +164,25 @@ expect "splash-secs: -1 refused"                        9 secs -1 x
 expect "splash-secs: 1. refused"                        9 secs 1. x
 expect "splash-secs: abc refused"                       9 secs abc x
 
+# grub <seconds> must make the menu visible, not just wait longer behind
+# Ubuntu's GRUB_TIMEOUT_STYLE=hidden (an HP x360 showed no menu at all).
+mkdir -p "$T/bin"; printf '#!/bin/sh\nexit 0\n' > "$T/bin/update-grub"; chmod +x "$T/bin/update-grub"
+grubset() { # grubset <starting file content> <seconds> <grep pattern the file must match>
+    printf '%b' "$1" > "$T/grub"
+    PATH="$T/bin:$PATH" GRUB_FILE="$T/grub" FIXER_SUDO=env "$BM" grub "$2" || return 9
+    grep -qx -- "$3" "$T/grub"
+}
+expect "grub: timeout written"                          0 grubset 'GRUB_TIMEOUT_STYLE=hidden\nGRUB_TIMEOUT=0\n' 10 'GRUB_TIMEOUT=10'
+expect "grub: hidden style becomes menu"                0 grubset 'GRUB_TIMEOUT_STYLE=hidden\nGRUB_TIMEOUT=0\n' 10 'GRUB_TIMEOUT_STYLE=menu'
+expect "grub: countdown style becomes menu"             0 grubset 'GRUB_TIMEOUT_STYLE=countdown\nGRUB_TIMEOUT=0\n' 5 'GRUB_TIMEOUT_STYLE=menu'
+expect "grub: -1 also shows the menu"                   0 grubset 'GRUB_TIMEOUT_STYLE=hidden\nGRUB_TIMEOUT=0\n' -1 'GRUB_TIMEOUT_STYLE=menu'
+expect "grub: 0 leaves the style alone"                 0 grubset 'GRUB_TIMEOUT_STYLE=hidden\nGRUB_TIMEOUT=5\n' 0 'GRUB_TIMEOUT_STYLE=hidden'
+expect "grub: no style line, none added"                1 grubset 'GRUB_TIMEOUT=0\n' 5 'GRUB_TIMEOUT_STYLE=.*'
+bm_style() { printf 'GRUB_TIMEOUT_STYLE=hidden\nGRUB_TIMEOUT=10\n' > "$T/grub"
+             local out; out=$(NF_TIMEOUT_FILE="$T/nt" NF_SPLASH_MS_FILE="$T/nms" NF_ROTATE_FILE="$T/x" \
+                 NF_AUTOROTATE_FILE="$T/x" NF_SPLASH_FILE="$T/x" GRUB_FILE="$T/grub" "$BM" show) || return 9
+             grep -q "menu HIDDEN" <<< "$out"; }
+expect "show: a hidden menu is reported"                0 bm_style
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

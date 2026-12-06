@@ -58,6 +58,10 @@ grub_current() {
     grep -hE '^GRUB_TIMEOUT=' "$GRUB_FILE" 2>/dev/null \
         | tail -1 | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | tr -d '"'
 }
+grub_style() {
+    grep -hE '^GRUB_TIMEOUT_STYLE=' "$GRUB_FILE" 2>/dev/null \
+        | tail -1 | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | tr -d '"'
+}
 
 # Each prints "<effective value>|<where it came from>".
 nf_timeout_effective() {
@@ -132,6 +136,10 @@ cmd_show() {
         -1) echo "                         waits forever - needs a keypress to continue" ;;
         0)  echo "                         no menu; boots the default entry immediately" ;;
     esac
+    case "$(grub_style)" in
+        hidden|countdown)
+            [ "$g" != 0 ] && echo "                         menu HIDDEN (GRUB_TIMEOUT_STYLE=$(grub_style)) - Esc to show it" ;;
+    esac
     t=$(nf_timeout_effective)
     echo "Nightfall menu         ${t%%|*}s   (${t#*|})"
     [ "${t%%|*}" = 0 ] && echo "                         auto-boot DISABLED - the menu waits forever"
@@ -182,6 +190,18 @@ cmd_grub() {
     prev=$(grub_current)
     echo "setting GRUB_TIMEOUT=$v (was ${prev:-unset})"
     [ "$v" = -1 ] && echo "note: -1 waits forever, which needs a keypress to get past."
+    # A timeout alone does not show the menu. Ubuntu ships
+    # GRUB_TIMEOUT_STYLE=hidden, which spends the whole timeout counting down
+    # behind a blank screen - a 10s timeout there is just a 10s slower boot.
+    # Seen on an HP x360 14b (2026-12-06): Nightfall installed, timeout set,
+    # still no menu. The Slate never showed it because its style had been
+    # changed by hand. So any non-zero timeout also makes the menu visible;
+    # 0 leaves the style alone, since no menu is the point of 0 either way.
+    # An unset style already means "menu", so only an existing line changes.
+    case "$(grub_style)" in
+        ''|menu) ;;
+        *) [ "$v" != 0 ] && echo "also setting GRUB_TIMEOUT_STYLE=menu (was $(grub_style)) so the menu is shown" ;;
+    esac
     $SUDO bash -s -- "$GRUB_FILE" "$v" <<'ROOT'
 set -euo pipefail
 F="$1"; V="$2"
@@ -191,6 +211,9 @@ if grep -qE '^GRUB_TIMEOUT=' "$F"; then
     sed -i "s|^GRUB_TIMEOUT=.*|GRUB_TIMEOUT=$V|" "$F"
 else
     printf 'GRUB_TIMEOUT=%s\n' "$V" >> "$F"
+fi
+if [ "$V" != 0 ]; then
+    sed -i "s|^GRUB_TIMEOUT_STYLE=.*|GRUB_TIMEOUT_STYLE=menu|" "$F"
 fi
 if ! update-grub >/dev/null 2>&1; then
     echo "update-grub failed; restoring $F" >&2
