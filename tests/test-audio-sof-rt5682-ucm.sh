@@ -90,7 +90,11 @@ grep -q "CaptureChannels 4" "$F/ucm/HiFi.conf" && pass=$((pass+1)) || { fail=$((
 
 echo "=== verify ==="
 reset yes yes; expect "nothing installed: 1"                    1 run verify
-reset yes yes; hand; expect "hand-installed: 3"                 3 run verify
+# A hand-made profile without the cap must NOT be 3: status() would call it
+# "ok", skip detect, and hide Apply - which is what happened on JOXER.
+reset yes yes; hand; expect "hand-installed, no cap: 1"         1 run verify
+reset yes yes; hand; printf "cset \"name='PGA1.1 1 Master Playback Volume' 31\"\n" >> "$T/conf.d/sof-rt5682/HiFi.conf"
+               expect "hand-installed with a cap: 3"            3 run verify
 reset yes yes; hand; echo alsa-ucm-conf > "$T/owner"; expect "package: 3" 3 run verify
 reset yes yes; run apply >/dev/null 2>&1; expect "applied: 0"   0 run verify
 reset yes yes; run apply >/dev/null 2>&1; sed -i 's/SectionDevice."Speaker"/SectionDevice."Spk"/' "$T/conf.d/sof-rt5682/HiFi.conf"
@@ -105,6 +109,19 @@ grep -q '{}' "$T/conf.d/sof-rt5682/HiFi.conf" && [ ! -e "$T/conf.d/sof-rt5682.ch
     && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  revert did not restore the hand-installed profile"; }
 reset yes yes; hand; run revert >/dev/null 2>&1
 [ -f "$T/conf.d/sof-rt5682/HiFi.conf" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  revert removed a profile that was not ours"; }
+
+echo "=== status (lib/registry.py) ==="
+st() {  # st <expected state>
+    reset yes yes; hand
+    got=$(ACPI_DEVICES="$T/acpi" ASOUND_CARDS="$T/cards" UCM_CONF_D="$T/conf.d" DPKG="$T/bin/dpkg" \
+          ALSAUCM="$T/bin/alsaucm" python3 -c "
+import sys; sys.path.insert(0, '$REPO/lib')
+from pathlib import Path
+from registry import Fix
+print(Fix.load(Path('$F')).status()[0])")
+    [ "$got" = "$1" ]
+}
+expect "hand-installed profile: status is needed, so Apply is offered" 0 st needed
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -1,6 +1,11 @@
 #!/bin/bash
 # 0 = this fix's profile is installed and ALSA can use it,
-# 3 = a profile from somewhere else is in place, other = not applied / broken
+# 3 = a profile from somewhere else is in place AND nothing is left for this
+#     fix to do, other = not applied / broken
+# Exit 3 makes status() report "ok" and skip detect, so Apply is not offered.
+# A hand-installed profile WITHOUT the speaker cap is therefore not 3: the
+# desired state is "speakers work and are capped", and it only has half of it
+# (seen on JOXER, where the hand-made profile hid this fix's Apply).
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -10,9 +15,17 @@ if [ ! -e "$UCM_DIR/$DRIVER.conf" ]; then
 fi
 if ! ours; then
     owner=$(pkg_owner)
-    if [ -n "$owner" ]; then echo "UCM profile provided by the '$owner' package, not this fix"
-    else echo "a hand-installed UCM profile is in place, not this fix's (no speaker cap guaranteed)"; fi
-    exit 3
+    if [ -n "$owner" ]; then
+        # Not ours to replace whatever it does; apply refuses it too.
+        echo "UCM profile provided by the '$owner' package, not this fix"
+        exit 3
+    fi
+    if grep -qsF "PGA1.1 1 Master Playback Volume" "$UCM_DIR/HiFi.conf"; then
+        echo "a hand-installed UCM profile with a speaker cap is in place, not this fix's"
+        exit 3
+    fi
+    echo "a hand-installed UCM profile is in place, without a speaker volume cap"
+    exit 1
 fi
 if ! current; then
     echo "this fix's profile is installed but out of date; re-apply"
