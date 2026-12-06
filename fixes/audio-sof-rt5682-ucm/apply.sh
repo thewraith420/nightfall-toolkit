@@ -3,10 +3,15 @@ set -euo pipefail
 SUDO="${FIXER_SUDO:-sudo}"
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-# Board-specific profile and speaker cap: never install it on other hardware,
-# even under --force.
-if ! has_hardware; then
-    echo "this is not a MAX98360A + RT5682 board; refusing (the profile and speaker cap are board-specific)" >&2
+# The profile and its speaker cap are only right for a card that has every
+# device and control they use. Checked here too, since --force skips detect.
+idx=$(card_index)
+if [ -z "$idx" ]; then
+    echo "no $DRIVER sound card is loaded; refusing (cannot check the profile fits)" >&2
+    exit 1
+fi
+if ! out=$(profile_fits "$idx"); then
+    echo "refusing: $out" >&2
     exit 1
 fi
 owner=$(pkg_owner)

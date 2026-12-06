@@ -1,16 +1,20 @@
 id: audio-sof-rt5682-ucm
 category: audio
-name: Speakers and microphones on the HP Chromebook x360 14b (JOXER)
+name: Speakers and microphones on sof-rt5682 Chromebooks with no UCM profile
 risk: low
 reverts_cleanly: true
 applies_to:
   chromebook: true
-  product: "joxer"
 description: |
   Ubuntu's alsa-ucm-conf has no profile for the sof-rt5682 sound card used on
   Alder Lake-N Chromebooks with an RT5682S headset codec and a MAX98360A
   speaker amp. Without one, PipeWire offers only "Dummy Output" and no
   microphone at all, although the driver and hardware work.
+
+  Offered when that card is loaded, has no usable profile, and has every PCM
+  device and mixer control the profile uses - the condition, not a model
+  name. A card with a different amp or codec layout does not fit and is not
+  offered it.
 
   This installs a UCM profile adapted from ChromeOS's JOXER configuration:
   speakers, headphones, the internal microphone array, the headset mic and
@@ -25,9 +29,9 @@ notes: |
   Verified on JOXER (speakers, internal mic) on Ubuntu 26.04 with kernels
   7.0.0-44-generic and 7.3.5-BobZKernel. Headphones and the headset mic are
   untested; if the headset mic is silent, 'STO1 ADC Capture Switch' probably
-  needs enabling in HiFi.conf. Other ADL-N Chromebooks with the same codec and
-  amp likely need the same profile, but they are not offered it until one is
-  verified.
+  needs enabling in HiFi.conf. Other Alder Lake-N Chromebooks with the same
+  RT5682S + MAX98360A pairing should fit the same profile; only JOXER has
+  been tested.
 
   If a future alsa-ucm-conf package ships conf.d/sof-rt5682, this fix stands
   down and does not overwrite it. A hand-installed profile already in place is

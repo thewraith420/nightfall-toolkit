@@ -1,9 +1,11 @@
 #!/bin/bash
-# fixes/audio-sof-rt5682-ucm against fixtures: fake ACPI devices, a fake
-# /proc/asound/cards, a scratch ucm2/conf.d, stub dpkg and alsaucm, and
-# FIXER_SUDO=env. Nothing touches the real system.
+# fixes/audio-sof-rt5682-ucm against fixtures: a fake /proc/asound/cards and
+# /proc/asound/pcm, a stub amixer listing the card's controls, a scratch
+# ucm2/conf.d, stub dpkg and alsaucm, and FIXER_SUDO=env. Nothing touches the
+# real system.
 #
-# What it guards: the profile goes only onto the hardware it was written for,
+# What it guards: the profile goes only onto a card that has every device and
+# control it uses (the condition, not a model name),
 # never over a package's own profile, keeps a hand-installed one as a backup
 # that revert restores, and always carries the speaker cap - the MAX98360A
 # has no volume control of its own.
@@ -31,38 +33,67 @@ cat > "$T/bin/alsaucm" <<STUB
 grep -q 'SectionDevice."Speaker"' "$T/conf.d/sof-rt5682/HiFi.conf" 2>/dev/null || { echo "failed to import" >&2; exit 1; }
 echo "  0: Speaker"; echo "  1: Headphones"
 STUB
+# amixer -c N controls: the fixture card's control list.
+cat > "$T/bin/amixer" <<STUB
+#!/bin/sh
+cat "$T/controls"
+STUB
 chmod +x "$T/bin/"*
 
-reset() {   # reset <hardware yes|no> <card yes|no>
-    rm -rf "$T/acpi" "$T/conf.d" "$T/owner" "$T/cards"; mkdir -p "$T/acpi" "$T/conf.d"
-    [ "$1" = yes ] && mkdir -p "$T/acpi/MX98360A:00" "$T/acpi/RTL5682:00"
+# A card that fits: JOXER's PCM layout and every control the profile names.
+fits_card() {
+    printf '%s\n' '00-00: Speakers (*) :  : playback 1' '00-01: Headset (*) :  : playback 1 : capture 1' \
+        '00-02: HDMI1 (*) :  : playback 1' '00-03: HDMI2 (*) :  : playback 1' '00-04: HDMI3 (*) :  : playback 1' \
+        '00-05: HDMI4 (*) :  : playback 1' '00-99: DMIC (*) :  : capture 1' > "$T/pcm"
+    { grep -oE "cset \"name='[^']+'" "$F/ucm/HiFi.conf" | sed -E "s/.*name='([^']+)'/\1/"
+      sed -nE 's/.*JackControl "([^"]+)".*/\1/p' "$F/ucm/HiFi.conf"; } | sort -u \
+        | awk '{ printf "numid=%d,iface=MIXER,name='"'"'%s'"'"'\n", NR, $0 }' > "$T/controls"
+}
+
+reset() {   # reset <card fits yes|no> <card loaded yes|no>
+    rm -rf "$T/conf.d" "$T/owner" "$T/cards"; mkdir -p "$T/conf.d"
+    fits_card
+    # "no": a sof-rt5682 card with another amp - no speaker PGA1.1, no DMIC on 99.
+    if [ "$1" = no ]; then
+        sed -i '/PGA1.1/d' "$T/controls"; sed -i '/^00-99/d' "$T/pcm"
+    fi
     if [ "$2" = yes ]; then
         printf ' 0 [sofrt5682      ]: sof-rt5682 - sof-rt5682\n                      HP-Joxer-rev3\n' > "$T/cards"
     else : > "$T/cards"; fi
 }
 run() { local s="$1"; shift
-    env ACPI_DEVICES="$T/acpi" ASOUND_CARDS="$T/cards" UCM_CONF_D="$T/conf.d" \
+    env ASOUND_CARDS="$T/cards" ASOUND_PCM="$T/pcm" AMIXER="$T/bin/amixer" UCM_CONF_D="$T/conf.d" \
         DPKG="$T/bin/dpkg" ALSAUCM="$T/bin/alsaucm" FIXER_SUDO=env FIXER_NO_PW_RESTART=1 \
         FIX_DIR="$F" "$@" "$F/$s.sh"; }
 hand() { mkdir -p "$T/conf.d/sof-rt5682"; printf 'Syntax 4\n' > "$T/conf.d/sof-rt5682/sof-rt5682.conf"
          printf 'SectionDevice."Speaker" {}\n' > "$T/conf.d/sof-rt5682/HiFi.conf"; }
 
 echo "=== detect ==="
-reset no yes;  expect "other hardware: not applicable"          1 run detect
-reset yes no;  expect "no sof-rt5682 card: cannot tell"         2 run detect
+reset no yes;  expect "card the profile does not fit: not offered" 1 run detect
+reset no yes;  says   "says what the card lacks"      "PGA1.1 1 Master Playback Volume" run detect
+reset no yes;  says   "names the missing DMIC PCM"    "capture PCM 99" run detect
+reset yes yes; sed -i '/Spk Switch/d' "$T/controls"
+               expect "one control missing is enough to refuse" 1 run detect
+reset yes yes; sed -i '/^00-01/s/ : capture 1//' "$T/pcm"
+               expect "a PCM in the wrong direction refuses"    1 run detect
+reset yes no;  expect "no sof-rt5682 card: not applicable"      1 run detect
+reset yes yes; expect "amixer missing: cannot tell"             2 run detect AMIXER=/nonexistent/amixer
 reset yes yes; expect "no profile: needed"                      0 run detect
 reset yes yes; says   "no profile: says Dummy Output"   "Dummy Output" run detect
 reset yes yes; hand; echo alsa-ucm-conf > "$T/owner"
                expect "package owns it: not needed"             1 run detect
 reset yes yes; hand; expect "hand-installed: offered"           0 run detect
+reset yes yes; hand; printf "cset \"name='PGA1.1 1 Master Playback Volume' 31\"\n" >> "$T/conf.d/sof-rt5682/HiFi.conf"
+               expect "hand-installed with a cap: not needed"   1 run detect
 reset yes yes; run apply >/dev/null 2>&1
                expect "after apply: not needed"                 1 run detect
 reset yes yes; run apply >/dev/null 2>&1; echo '# old' >> "$T/conf.d/sof-rt5682/HiFi.conf"
                expect "outdated own profile: needed"            0 run detect
 
 echo "=== apply ==="
-reset no yes;  expect "refuses other hardware"                  1 run apply
-reset no yes;  run apply >/dev/null 2>&1; [ -e "$T/conf.d/sof-rt5682" ] && { fail=$((fail+1)); echo "FAIL  installed on other hardware"; } || pass=$((pass+1))
+reset no yes;  expect "refuses a card the profile does not fit" 1 run apply
+reset no yes;  run apply >/dev/null 2>&1; [ -e "$T/conf.d/sof-rt5682" ] && { fail=$((fail+1)); echo "FAIL  installed on a card it does not fit"; } || pass=$((pass+1))
+reset yes no;  expect "refuses with no card loaded"             1 run apply
 reset yes yes; hand; echo alsa-ucm-conf > "$T/owner"
                expect "refuses a package's profile"             1 run apply
 grep -q '{}' "$T/conf.d/sof-rt5682/HiFi.conf" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  package profile was touched"; }
@@ -99,7 +130,7 @@ reset yes yes; hand; echo alsa-ucm-conf > "$T/owner"; expect "package: 3" 3 run 
 reset yes yes; run apply >/dev/null 2>&1; expect "applied: 0"   0 run verify
 reset yes yes; run apply >/dev/null 2>&1; sed -i 's/SectionDevice."Speaker"/SectionDevice."Spk"/' "$T/conf.d/sof-rt5682/HiFi.conf"
                expect "changed since apply: 1"                  1 run verify
-reset yes no;  run apply >/dev/null 2>&1; expect "card not loaded: still 0" 0 run verify
+reset yes yes; run apply >/dev/null 2>&1; : > "$T/cards"; expect "card not loaded: still 0" 0 run verify
 
 echo "=== revert ==="
 reset yes yes; run apply >/dev/null 2>&1; expect "revert"       0 run revert
@@ -113,7 +144,7 @@ reset yes yes; hand; run revert >/dev/null 2>&1
 echo "=== status (lib/registry.py) ==="
 st() {  # st <expected state>
     reset yes yes; hand
-    got=$(ACPI_DEVICES="$T/acpi" ASOUND_CARDS="$T/cards" UCM_CONF_D="$T/conf.d" DPKG="$T/bin/dpkg" \
+    got=$(ASOUND_CARDS="$T/cards" ASOUND_PCM="$T/pcm" AMIXER="$T/bin/amixer" UCM_CONF_D="$T/conf.d" DPKG="$T/bin/dpkg" \
           ALSAUCM="$T/bin/alsaucm" python3 -c "
 import sys; sys.path.insert(0, '$REPO/lib')
 from pathlib import Path

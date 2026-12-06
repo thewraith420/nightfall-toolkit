@@ -20,7 +20,7 @@ if ! ours; then
         echo "UCM profile provided by the '$owner' package, not this fix"
         exit 3
     fi
-    if grep -qsF "PGA1.1 1 Master Playback Volume" "$UCM_DIR/HiFi.conf"; then
+    if foreign_capped; then
         echo "a hand-installed UCM profile with a speaker cap is in place, not this fix's"
         exit 3
     fi
