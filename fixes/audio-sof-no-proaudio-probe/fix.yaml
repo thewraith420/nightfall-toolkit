@@ -1,0 +1,34 @@
+id: audio-sof-no-proaudio-probe
+category: audio
+name: Quieter logins on SOF audio (skip the Pro Audio probe)
+risk: low
+reverts_cleanly: true
+applies_to: {}
+description: |
+  Each time WirePlumber starts, at every login, it probes the sound card's
+  Pro Audio profile, which opens every PCM the card has. On Intel SOF cards
+  some of those are DSP back-ends the firmware cannot configure from there
+  (Bluetooth, the 16 kHz keyword-detect mic), and each attempt logs a burst
+  of kernel errors: "sof_ipc3_pcm_hw_params ... STREAM_PCM_PARAMS ipc
+  failed", "ipc tx error ... -22" and "ASoC error (-22)". About two dozen per
+  login. Audio is unaffected, but the noise buries real errors in
+  journalctl -p 3.
+
+  This adds a WirePlumber rule, in your own config, that disables the Pro
+  Audio profile on SOF cards only, so the probe never happens. No root.
+danger: |
+  The "Pro Audio" profile disappears from the sound settings for SOF cards.
+  The normal profile, with all its outputs and inputs, is unchanged.
+notes: |
+  Offered as available, not needed: it removes noise, it does not repair
+  anything. Detection reads the kernel journal for these errors since
+  WirePlumber last started, which needs the adm or systemd-journal group
+  (dmesg is restricted on Ubuntu); without access it reports "cannot tell".
+
+  Matches on api.alsa.card.name starting with "sof" (sof-rt5682,
+  sof-hda-dsp, ...), which WirePlumber has when its rules run;
+  alsa.driver_name does not work as a match key there. Tested on the HP
+  Chromebook x360 14b (JOXER): 0 errors after a WirePlumber restart, Pro
+  Audio gone, every output and input still present.
+  GDM's own WirePlumber probes once more at the login screen; that burst
+  needs a system-wide rule and is not covered.

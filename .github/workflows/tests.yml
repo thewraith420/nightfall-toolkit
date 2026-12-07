@@ -47,6 +47,8 @@ jobs:
         run: ./tests/test-audio-sof-rt5682-ucm.sh
       - name: Detects check the working state (rotation, brightness, accelerometer)
         run: ./tests/test-detect-working-state.sh
+      - name: audio-sof-no-proaudio-probe (SOF only, journal since WirePlumber start, user-level)
+        run: ./tests/test-audio-sof-no-proaudio-probe.sh
       - name: Waydroid LXC hook (post-stop fix + proc/cmdline containment)
         run: ./tests/test-waydroid-lxc-hook.sh
       - name: Waydroid fixes across a package upgrade (backups follow the installed version)
