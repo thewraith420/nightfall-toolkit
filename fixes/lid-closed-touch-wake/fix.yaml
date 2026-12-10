@@ -1,0 +1,25 @@
+id: lid-closed-touch-wake
+category: input
+name: No wake from the touchpad or touchscreen while the lid is closed
+risk: low
+reverts_cleanly: true
+applies_to: {}
+description: |
+  I2C touchpads are often allowed to wake the machine from sleep. With the
+  lid closed in a bag, pressure on the lid reaches the touchpad, and every
+  press wakes the machine; the desktop then puts it back to sleep, and it
+  wakes again. An HP Chromebook x360 14b did this about 1400 times in one
+  night and lost 28% of its battery.
+
+  This installs a sleep hook that turns off wake from internal touchpads and
+  touchscreens just before the machine sleeps with the lid closed, and turns
+  it back on after it wakes. With the lid open nothing changes: a touchpad
+  click still wakes it, as on ChromeOS.
+notes: |
+  Offered when the machine has a lid and an internal touchpad or touchscreen
+  (an I2C device with a pointer or direct-touch input) that is allowed to
+  wake it. The switch is the device's power/wakeup, which also turns off its
+  ACPI wake (confirmed on the x360: /proc/acpi/wakeup's D015 follows it).
+
+  Other wake sources are not touched. On the x360 the embedded controller
+  (IRQ 9) also woke it twice on one trip; this does not change that.

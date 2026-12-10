@@ -1,0 +1,56 @@
+#!/bin/sh
+# Installed by nightfall-toolkit (lid-closed-touch-wake).
+#
+# systemd-sleep hook: while the lid is closed, internal touchpads and
+# touchscreens must not wake the machine. In a bag, pressure on the closed lid
+# reaches the touchpad, and every press is a wake: an HP x360 14b woke ~1400
+# times in one night and lost 28% of its battery. With the lid open nothing
+# changes, so a touchpad click still wakes it, as on ChromeOS.
+#
+#   nightfall-lid-wake pre|post <sleep type>   (called by systemd-sleep)
+#   nightfall-lid-wake list                    sysfs dirs of the devices
+#
+# Internal touch devices: I2C devices with an input device whose properties
+# have INPUT_PROP_POINTER (touchpad) or INPUT_PROP_DIRECT (touchscreen).
+# power/wakeup on the I2C device is the switch: it also clears the ACPI wake
+# (/proc/acpi/wakeup) of the device's firmware node.
+
+I2C="${I2C_DEVICES:-/sys/bus/i2c/devices}"
+LID="${LID_STATE_GLOB:-/proc/acpi/button/lid/*/state}"
+STATE="${LID_WAKE_STATE:-/run/nightfall-lid-wake}"
+
+list() {
+    for dev in "$I2C"/*; do
+        [ -e "$dev/power/wakeup" ] || continue
+        for p in $(find -L "$dev" -maxdepth 4 -path '*/input/input*/properties' 2>/dev/null); do
+            w=$(awk '{print $NF}' "$p" 2>/dev/null)
+            case "$w" in ''|*[!0-9a-fA-F]*) continue ;; esac
+            if [ $(( 0x$w & 3 )) -ne 0 ]; then echo "$dev"; break; fi
+        done
+    done
+}
+
+lid_closed() {
+    for f in $LID; do
+        grep -qs closed "$f" && return 0
+    done
+    return 1
+}
+
+case "${1:-}" in
+    list) list ;;
+    pre)
+        lid_closed || exit 0
+        : > "$STATE"
+        for dev in $(list); do
+            [ "$(cat "$dev/power/wakeup" 2>/dev/null)" = enabled ] || continue
+            echo disabled > "$dev/power/wakeup" 2>/dev/null && echo "$dev" >> "$STATE"
+        done ;;
+    post)
+        [ -f "$STATE" ] || exit 0
+        while read -r dev; do
+            echo enabled > "$dev/power/wakeup" 2>/dev/null
+        done < "$STATE"
+        rm -f "$STATE" ;;
+esac
+exit 0
