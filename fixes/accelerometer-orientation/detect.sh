@@ -37,10 +37,18 @@ command -v "$MONITOR_SENSOR" >/dev/null 2>&1 || {
 W="${ACCEL_WAIT:-3}"
 got=0
 coproc MS { exec timeout "$W" "$MONITOR_SENSOR" --accel 2>/dev/null; }
-while IFS= read -r -t "$W" line <&"${MS[0]}"; do
+# Copy the pid and dup the read end at once: bash unsets MS and MS_PID (and
+# may close the fd) as soon as the coprocess exits, and under set -u the
+# later kill then died on an unbound MS_PID with exit 1 - "not needed" - on
+# exactly the machines where no readings arrive, whenever the monitor's own
+# timeout won the race with read's.
+ms_pid=$MS_PID
+exec {ms_fd}<&"${MS[0]}"
+while IFS= read -r -t "$W" line <&"$ms_fd"; do
     if [[ "$line" =~ orientation(\ changed)?:\ *(normal|left-up|right-up|bottom-up) ]]; then got=1; break; fi
 done
-kill "$MS_PID" 2>/dev/null; wait "$MS_PID" 2>/dev/null
+exec {ms_fd}<&-
+kill "$ms_pid" 2>/dev/null; wait "$ms_pid" 2>/dev/null
 if [ "$got" = 1 ]; then
     echo "iio-sensor-proxy is receiving accelerometer readings"
     exit 1

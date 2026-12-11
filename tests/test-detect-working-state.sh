@@ -60,6 +60,11 @@ stub monitor-sensor 'echo "=== Has accelerometer (orientation: normal, tilt: ver
 expect "orientation in the first line counts"                             1 ao
 stub monitor-sensor 'echo "=== Has accelerometer (orientation: undefined)"; sleep 5'
 expect "no readings: needed"                                              0 ao
+# A monitor that exits at once: bash then unsets the coprocess's MS_PID, and
+# under set -u a kill "$MS_PID" died with exit 1 ("not needed") - the same
+# race that made the case above fail intermittently.
+stub monitor-sensor 'echo "=== Has accelerometer (orientation: undefined)"'
+for i in 1 2 3; do expect "no readings, monitor exits at once (run $i): needed" 0 ao; done
 expect "monitor-sensor missing: cannot tell"                              2 ao MONITOR_SENSOR=/nonexistent
 echo Nocturne > "$T/product"
 stub monitor-sensor 'echo "=== Has accelerometer (orientation: normal)"; sleep 5'
