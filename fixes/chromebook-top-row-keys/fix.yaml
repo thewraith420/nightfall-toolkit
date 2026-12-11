@@ -1,0 +1,26 @@
+id: chromebook-top-row-keys
+category: input
+name: ChromeOS top-row keys (lock, fullscreen, overview) on GNOME
+risk: low
+reverts_cleanly: true
+applies_to: {}
+description: |
+  Chromebook keyboards have a row of action keys instead of F1-F12. Most work
+  on Ubuntu out of the box (brightness, volume, media, mic mute, screenshot),
+  but three do not:
+  - the lock key sends Sleep, so pressing it suspends the machine;
+  - the fullscreen key does nothing, because GNOME binds nothing to it;
+  - the overview key (the one with stacked windows) does nothing either.
+
+  This maps the lock key to Lock Screen in the system keyboard database, so
+  it locks everywhere, including the login screen, and adds GNOME bindings
+  for the fullscreen and overview keys in your own settings. Existing
+  bindings are kept; revert removes only what this added.
+notes: |
+  Offered when the firmware describes a ChromeOS top-row keyboard
+  (function_row_physmap) and one of the three is still broken. Each GNOME
+  binding is only added if that key is in this keyboard's top row.
+
+  The lock key's scancode (5d) was measured on the HP Chromebook x360 14b
+  (JOXER), the only board tested. An F1-F12 layer (Search + top row) is not
+  part of this.
