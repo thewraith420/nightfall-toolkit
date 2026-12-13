@@ -2,7 +2,7 @@
 # fixes/audio-sof-rt5682-ucm against fixtures: a fake /proc/asound/cards and
 # /proc/asound/pcm, a stub amixer listing the card's controls, a scratch
 # ucm2/conf.d, stub dpkg and alsaucm, and FIXER_SUDO=env. Nothing touches the
-# real system.
+# real system. The WirePlumber rule goes to a scratch directory too.
 #
 # What it guards: the profile goes only onto a card that has every device and
 # control it uses (the condition, not a model name),
@@ -51,7 +51,7 @@ fits_card() {
 }
 
 reset() {   # reset <card fits yes|no> <card loaded yes|no>
-    rm -rf "$T/conf.d" "$T/owner" "$T/cards"; mkdir -p "$T/conf.d"
+    rm -rf "$T/conf.d" "$T/owner" "$T/cards" "$T/wp"; mkdir -p "$T/conf.d"
     fits_card
     # "no": a sof-rt5682 card with another amp - no speaker PGA1.1, no DMIC on 99.
     if [ "$1" = no ]; then
@@ -63,7 +63,7 @@ reset() {   # reset <card fits yes|no> <card loaded yes|no>
 }
 run() { local s="$1"; shift
     env ASOUND_CARDS="$T/cards" ASOUND_PCM="$T/pcm" AMIXER="$T/bin/amixer" UCM_CONF_D="$T/conf.d" \
-        DPKG="$T/bin/dpkg" ALSAUCM="$T/bin/alsaucm" FIXER_SUDO=env FIXER_NO_PW_RESTART=1 \
+        WP_CONF_D="$T/wp" DPKG="$T/bin/dpkg" ALSAUCM="$T/bin/alsaucm" FIXER_SUDO=env FIXER_NO_PW_RESTART=1 \
         FIX_DIR="$F" "$@" "$F/$s.sh"; }
 hand() { mkdir -p "$T/conf.d/sof-rt5682"; printf 'Syntax 4\n' > "$T/conf.d/sof-rt5682/sof-rt5682.conf"
          printf 'SectionDevice."Speaker" {}\n' > "$T/conf.d/sof-rt5682/HiFi.conf"; }
@@ -89,6 +89,8 @@ reset yes yes; run apply >/dev/null 2>&1
                expect "after apply: not needed"                 1 run detect
 reset yes yes; run apply >/dev/null 2>&1; echo '# old' >> "$T/conf.d/sof-rt5682/HiFi.conf"
                expect "outdated own profile: needed"            0 run detect
+reset yes yes; run apply >/dev/null 2>&1; rm "$T/wp/52-nightfall-sof-rt5682-mic.conf"
+               expect "install from before the mic fix: needed" 0 run detect
 
 echo "=== apply ==="
 reset no yes;  expect "refuses a card the profile does not fit" 1 run apply
@@ -100,6 +102,13 @@ grep -q '{}' "$T/conf.d/sof-rt5682/HiFi.conf" && pass=$((pass+1)) || { fail=$((f
 reset yes yes; expect "installs"                                0 run apply
 cmp -s "$F/ucm/HiFi.conf" "$T/conf.d/sof-rt5682/HiFi.conf" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  HiFi.conf not installed"; }
 cmp -s "$F/ucm/sof-rt5682.conf" "$T/conf.d/sof-rt5682/sof-rt5682.conf" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  sof-rt5682.conf not installed"; }
+cmp -s "$F/wireplumber/52-nightfall-sof-rt5682-mic.conf" "$T/wp/52-nightfall-sof-rt5682-mic.conf" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  WirePlumber rule not installed"; }
+reset yes yes; mkdir -p "$T/wp"; echo mine > "$T/wp/52-nightfall-sof-rt5682-mic.conf"; run apply >/dev/null 2>&1
+grep -qx mine "$T/wp/52-nightfall-sof-rt5682-mic.conf.chromebook-fixer.orig" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  a WirePlumber file that was not ours was not kept"; }
+cmp -s "$F/wireplumber/52-nightfall-sof-rt5682-mic.conf" "$T/wp/52-nightfall-sof-rt5682-mic.conf" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  WirePlumber rule not installed over a foreign file"; }
+run revert >/dev/null 2>&1
+grep -qx mine "$T/wp/52-nightfall-sof-rt5682-mic.conf" && [ ! -e "$T/wp/52-nightfall-sof-rt5682-mic.conf.chromebook-fixer.orig" ] \
+    && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  revert did not restore the foreign WirePlumber file"; }
 reset yes yes; hand; run apply >/dev/null 2>&1
 [ -f "$T/conf.d/sof-rt5682.chromebook-fixer.orig/HiFi.conf" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  hand-installed profile not backed up"; }
 # A second hand-made profile, then apply again: the first backup must survive.
@@ -117,7 +126,31 @@ awk '/SectionDevice."Speaker"/,/^}/' "$F/ucm/HiFi.conf" | grep -q "PGA1.1 1 Mast
     && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  Speaker EnableSequence lacks the cap"; }
 awk '/SectionDevice."Speaker"/,/^}/' "$F/ucm/HiFi.conf" | grep -q PlaybackMixerElem \
     && { fail=$((fail+1)); echo "FAIL  Speaker has a PlaybackMixerElem: PipeWire would drive the capped PGA back to 0 dB"; } || pass=$((pass+1))
-grep -q "CaptureChannels 4" "$F/ucm/HiFi.conf" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  DMIC CaptureChannels 4 missing"; }
+
+echo "=== internal mic ==="
+mic=$(awk '/SectionDevice."Mic"/,/^}/' "$F/ucm/HiFi.conf")
+dm=$(awk '/pcm.nightfall_dmic/,/^}/' "$F/ucm/HiFi.conf")
+# hw:N,99 opens only as 4 channels: the slave must ask for exactly that.
+grep -q 'pcm "hw:${CardId},99"' <<<"$dm" && grep -qE '^\s*channels 4$' <<<"$dm" && grep -q 'format S32_LE' <<<"$dm" \
+    && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  DMIC slave is not hw:N,99 as 4ch S32_LE"; }
+grep -q 'CapturePCM "nightfall_dmic"' <<<"$mic" && grep -q 'CaptureChannels 2' <<<"$mic" \
+    && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  Mic does not open the 2-channel nightfall_dmic"; }
+# Only channels 1-2 (0-1) carry microphones; 3-4 are constant DC.
+[ "$(grep -oE 'ttable\.[0-9]+\.[0-9]+' <<<"$dm" | sort | tr '\n' ' ')" = "ttable.0.0 ttable.1.1 " ] \
+    && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  DMIC route reads more than channels 1-2"; }
+# 15 dB, give or take a little: 5.62 = 10^(15/20).
+awk '/ttable\.[01]\.[01]/ { g=$2; if (g < 5.3 || g > 6.0) bad=1; n++ } END { exit (n == 2 && !bad) ? 0 : 1 }' <<<"$dm" \
+    && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  DMIC gain is not about +15 dB"; }
+# The PCM-fit check still requires capture PCM 99 through the slave line.
+reset yes yes; sed -i '/^00-99/d' "$T/pcm"
+               says   "fit check still requires PCM 99"  "capture PCM 99" run detect
+wp="$F/wireplumber/52-nightfall-sof-rt5682-mic.conf"
+grep -q 'api.alsa.card.name = "sof-rt5682"' "$wp" && grep -q 'node.name = "~alsa_input.\*HiFi__Mic__source"' "$wp" \
+    && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  WirePlumber rule does not match this card's Mic node"; }
+# Above every sink (speaker 1000), below the headset mic (1728).
+p=$(sed -nE 's/^\s*priority.session = ([0-9]+)$/\1/p' "$wp")
+[ -n "$p" ] && [ "$p" -gt 1009 ] && [ "$p" -lt 1728 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  Mic priority '$p' not between the sinks and the headset mic"; }
+grep -q "Installed by nightfall-toolkit (audio-sof-rt5682-ucm)" "$wp" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  WirePlumber rule lacks the marker"; }
 
 echo "=== verify ==="
 reset yes yes; expect "nothing installed: 1"                    1 run verify
@@ -130,11 +163,14 @@ reset yes yes; hand; echo alsa-ucm-conf > "$T/owner"; expect "package: 3" 3 run 
 reset yes yes; run apply >/dev/null 2>&1; expect "applied: 0"   0 run verify
 reset yes yes; run apply >/dev/null 2>&1; sed -i 's/SectionDevice."Speaker"/SectionDevice."Spk"/' "$T/conf.d/sof-rt5682/HiFi.conf"
                expect "changed since apply: 1"                  1 run verify
+reset yes yes; run apply >/dev/null 2>&1; rm "$T/wp/52-nightfall-sof-rt5682-mic.conf"
+               expect "WirePlumber rule missing: 1"             1 run verify
 reset yes yes; run apply >/dev/null 2>&1; : > "$T/cards"; expect "card not loaded: still 0" 0 run verify
 
 echo "=== revert ==="
 reset yes yes; run apply >/dev/null 2>&1; expect "revert"       0 run revert
 [ -e "$T/conf.d/sof-rt5682" ] && { fail=$((fail+1)); echo "FAIL  revert left the profile"; } || pass=$((pass+1))
+[ -e "$T/wp/52-nightfall-sof-rt5682-mic.conf" ] && { fail=$((fail+1)); echo "FAIL  revert left the WirePlumber rule"; } || pass=$((pass+1))
 reset yes yes; hand; run apply >/dev/null 2>&1; run revert >/dev/null 2>&1
 grep -q '{}' "$T/conf.d/sof-rt5682/HiFi.conf" && [ ! -e "$T/conf.d/sof-rt5682.chromebook-fixer.orig" ] \
     && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  revert did not restore the hand-installed profile"; }
@@ -144,7 +180,7 @@ reset yes yes; hand; run revert >/dev/null 2>&1
 echo "=== status (lib/registry.py) ==="
 st() {  # st <expected state>
     reset yes yes; hand
-    got=$(ASOUND_CARDS="$T/cards" ASOUND_PCM="$T/pcm" AMIXER="$T/bin/amixer" UCM_CONF_D="$T/conf.d" DPKG="$T/bin/dpkg" \
+    got=$(ASOUND_CARDS="$T/cards" ASOUND_PCM="$T/pcm" AMIXER="$T/bin/amixer" UCM_CONF_D="$T/conf.d" WP_CONF_D="$T/wp" DPKG="$T/bin/dpkg" \
           ALSAUCM="$T/bin/alsaucm" python3 -c "
 import sys; sys.path.insert(0, '$REPO/lib')
 from pathlib import Path

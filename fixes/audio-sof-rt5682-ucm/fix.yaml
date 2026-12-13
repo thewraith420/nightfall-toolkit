@@ -20,18 +20,37 @@ description: |
   speakers, headphones, the internal microphone array, the headset mic and
   four HDMI/DisplayPort outputs. It takes effect immediately; PipeWire is
   restarted, no reboot needed.
+
+  The internal mic gets three corrections. Its device opens with four
+  channels, but only two are microphones, so the profile uses just those two.
+  The DSP has no gain control for it, so the profile adds 15 dB. A
+  WirePlumber rule in /etc/wireplumber makes it the default input; without
+  that rule, apps recorded the speaker output instead.
 danger: |
   The MAX98360A speaker amp has no volume control of its own. This profile
   caps the speaker pipeline in the audio DSP at -2 dB (ChromeOS uses
   -1.5 dB), so 100% in the desktop is not full scale. Raising the DSP gain
   "PGA1.1 1 Master Playback Volume" by hand in alsamixer removes the cap.
+  The internal mic's 15 dB of gain is fixed in the profile; 100% on the
+  input slider is that boosted level.
 notes: |
   Verified on JOXER (speakers, internal mic) on Ubuntu 26.04 with kernels
-  7.0.0-44-generic and 7.3.5-BobZKernel. Headphones and the headset mic are
+  7.0.0-44-generic and 7.3.5-BobZKernel. The mic's two dead channels, its
+  level and the default-input problem were measured on JOXER, and fixed there
+  first by hand: a phone call went from "a whisper" to "good". This
+  profile's version then ran under PipeWire on JOXER: the mic opened as two
+  channels, the rule made it the default input, DC fell from -9.4 to
+  -75 dBFS, and nothing was logged as an xrun or error. The amount of
+  gain suits JOXER's microphones; a board with more sensitive ones would be
+  louder. Headphones and the headset mic are
   untested; if the headset mic is silent, 'STO1 ADC Capture Switch' probably
   needs enabling in HiFi.conf. Other Alder Lake-N Chromebooks with the same
   RT5682S + MAX98360A pairing should fit the same profile; only JOXER has
   been tested.
+
+  An install from before the mic corrections reads as out of date, and
+  Apply updates it. If you raised the mic's volume above 100% by hand, set
+  it back to 100% afterwards, or the boosts add up.
 
   If a future alsa-ucm-conf package ships conf.d/sof-rt5682, this fix stands
   down and does not overwrite it. A hand-installed profile already in place is

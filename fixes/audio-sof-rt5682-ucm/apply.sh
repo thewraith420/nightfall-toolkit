@@ -21,9 +21,12 @@ if [ -n "$owner" ]; then
 fi
 
 echo "installing the $DRIVER UCM profile to $UCM_DIR (speaker volume capped at -2 dB)"
-$SUDO bash -s -- "$UCM_DIR" "$UCM_SRC" "$UCM_BAK" "$MARKER" "$DRIVER" <<'ROOT'
+echo "and $WP_DST (the internal mic becomes the default input)"
+$SUDO bash -s -- "$UCM_DIR" "$UCM_SRC" "$UCM_BAK" "$MARKER" "$DRIVER" \
+    "$WP_SRC" "$WP_DST" "$WP_BAK" <<'ROOT'
 set -euo pipefail
 D="$1"; SRC="$2"; BAK="$3"; MARKER="$4"; DRIVER="$5"
+WSRC="$6"; WDST="$7"; WBAK="$8"
 if [ -e "$D" ] && ! grep -qsF "$MARKER" "$D/$DRIVER.conf"; then
     # A hand-installed profile: keep it, once. A second apply never replaces
     # the original backup with our own files.
@@ -38,6 +41,13 @@ fi
 install -d -m 0755 "$D"
 install -m 0644 "$SRC/$DRIVER.conf" "$D/$DRIVER.conf"
 install -m 0644 "$SRC/HiFi.conf" "$D/HiFi.conf"
+# A file of the same name that is not ours is kept, once, like the profile.
+if [ -e "$WDST" ] && ! grep -qsF "$MARKER" "$WDST" && [ ! -e "$WBAK" ]; then
+    mv "$WDST" "$WBAK"
+    echo "  kept the previous $WDST as $WBAK"
+fi
+install -d -m 0755 "$(dirname "$WDST")"
+install -m 0644 "$WSRC" "$WDST"
 ROOT
 
 restart_pipewire

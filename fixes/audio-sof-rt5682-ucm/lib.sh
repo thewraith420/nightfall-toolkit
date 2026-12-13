@@ -13,6 +13,13 @@ UCM_DIR="$UCM_CONF_D/$DRIVER"
 UCM_SRC="$FIX_DIR/ucm"
 UCM_BAK="$UCM_DIR.chromebook-fixer.orig"
 MARKER="Installed by nightfall-toolkit (audio-sof-rt5682-ucm)"
+# The rule that makes the internal mic the default input (see the file). It
+# goes in /etc, read by every user's WirePlumber, not a package's directory.
+WP_CONF_D="${WP_CONF_D:-/etc/wireplumber/wireplumber.conf.d}"
+WP_NAME=52-nightfall-sof-rt5682-mic.conf
+WP_SRC="$FIX_DIR/wireplumber/$WP_NAME"
+WP_DST="$WP_CONF_D/$WP_NAME"
+WP_BAK="$WP_DST.chromebook-fixer.orig"
 
 # Index of the sof-rt5682 card, from lines like
 #  " 0 [sofrt5682      ]: sof-rt5682 - sof-rt5682"
@@ -32,11 +39,14 @@ profile_fits() {
     command -v "$AMIXER" >/dev/null 2>&1 || { echo "amixer is not installed (alsa-utils)"; return 2; }
     ctl=$("$AMIXER" -c "$idx" controls 2>/dev/null) || { echo "cannot read card $idx's mixer controls"; return 2; }
     cc=$(printf '%02d' "$idx")
-    # PCM devices, with the direction each is used in.
+    # PCM devices, with the direction each is used in. A device's own value
+    # names its PCM; the internal mic's comes through a PCM the profile
+    # defines itself, whose slave line ends "# CapturePCM".
     while read -r dir n; do
         grep -qE "^$cc-$(printf '%02d' "$n"): .*: $dir " "$ASOUND_PCM" 2>/dev/null \
             || missing="$missing $dir PCM $n,"
-    done < <(sed -nE 's/.*(Playback|Capture)PCM "hw:\$\{CardId\},([0-9]+)".*/\1 \2/p' "$UCM_SRC/HiFi.conf" \
+    done < <(sed -nE -e 's/.*(Playback|Capture)PCM "hw:\$\{CardId\},([0-9]+)".*/\1 \2/p' \
+                     -e 's/.*pcm "hw:\$\{CardId\},([0-9]+)".*# *(Playback|Capture)PCM.*/\2 \1/p' "$UCM_SRC/HiFi.conf" \
              | tr 'PC' 'pc' | sort -u)
     # Controls set by name, and the jack detectors.
     while IFS= read -r name; do
@@ -60,11 +70,16 @@ ours() { grep -qsF "$MARKER" "$UCM_DIR/$DRIVER.conf"; }
 # A profile that is not ours but already caps the speaker gain.
 foreign_capped() { grep -qsF "PGA1.1 1 Master Playback Volume" "$UCM_DIR/HiFi.conf"; }
 
-# The installed files are exactly the ones this checkout ships.
+# The installed files are exactly the ones this checkout ships. An install
+# from before the mic fix has neither the WirePlumber rule nor the 2-channel
+# mic, so it reads as out of date and detect offers the update.
 current() {
     cmp -s "$UCM_SRC/$DRIVER.conf" "$UCM_DIR/$DRIVER.conf" \
-        && cmp -s "$UCM_SRC/HiFi.conf" "$UCM_DIR/HiFi.conf"
+        && cmp -s "$UCM_SRC/HiFi.conf" "$UCM_DIR/HiFi.conf" \
+        && cmp -s "$WP_SRC" "$WP_DST"
 }
+
+wp_ours() { grep -qsF "$MARKER" "$WP_DST"; }
 
 # Restart the user's PipeWire so it re-reads UCM; no reboot needed. Only the
 # user's own session units, never as root.
