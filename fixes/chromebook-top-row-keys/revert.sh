@@ -11,10 +11,10 @@ if [ -s "$STATE" ]; then
 fi
 if [ -e "$HWDB" ]; then
     if grep -qsF "$MARKER" "$HWDB"; then
-        $SUDO bash -s -- "$HWDB" "$UDEVADM" <<'ROOT'
+        $SUDO bash -s -- "$HWDB" "$UDEVADM" "$SYSTEMD_HWDB" <<'ROOT'
 set -euo pipefail
 rm -f "$1"
-"$2" hwdb --update
+if command -v "$3" >/dev/null 2>&1; then "$3" update; else "$2" hwdb --update; fi
 "$2" trigger --subsystem-match=input --action=change
 ROOT
         echo "the lock key sends Sleep again"

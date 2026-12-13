@@ -11,13 +11,25 @@ pass=0; fail=0
 expect() { local name="$1" want="$2"; shift 2; "$@" >/dev/null 2>&1; local got=$?
     if [ "$got" = "$want" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL  $name  (want $want, got $got)"; fi; }
 check() { local name="$1"; shift; if "$@"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL  $name"; fi; }
+not_grep() { ! grep -q "$@"; }
 
 mkdir -p "$T/bin"
 # udevadm hwdb --test: any KEYBOARD_KEY_ line in the hwdb dir (or $T/upstream) matches.
+# Both stubs log their calls to $T/calls, so the tests can see which one ran.
 cat > "$T/bin/udevadm" <<STUB
 #!/bin/sh
+echo "udevadm \$*" >> "$T/calls"
 case "\$1" in
   hwdb) case "\$2" in --test=*) cat "$T"/hwdb/*.hwdb "$T/upstream" 2>/dev/null | sed -n 's/^ *\\(KEYBOARD_KEY_[0-9a-f]*=.*\\)/\\1/p' ;; esac ;;
+esac
+exit 0
+STUB
+# systemd-hwdb query: the same answers as udevadm hwdb --test.
+cat > "$T/bin/systemd-hwdb" <<STUB
+#!/bin/sh
+echo "systemd-hwdb \$*" >> "$T/calls"
+case "\$1" in
+  query) cat "$T"/hwdb/*.hwdb "$T/upstream" 2>/dev/null | sed -n 's/^ *\\(KEYBOARD_KEY_[0-9a-f]*=.*\\)/\\1/p' ;;
 esac
 exit 0
 STUB
@@ -34,7 +46,7 @@ STUB
 chmod +x "$T/bin/"*
 
 reset() {   # reset <physmap>
-    rm -rf "$T/serio" "$T/hwdb" "$T/gs" "$T/state" "$T/upstream" "$T/nognome"
+    rm -rf "$T/serio" "$T/hwdb" "$T/gs" "$T/state" "$T/upstream" "$T/nognome" "$T/calls"
     mkdir -p "$T/serio/serio0" "$T/hwdb" "$T/gs"
     [ -n "$1" ] && echo "$1" > "$T/serio/serio0/function_row_physmap"
     echo "['<Super>s']" > "$T/gs/org.gnome.shell.keybindings.toggle-overview"
@@ -43,7 +55,7 @@ reset() {   # reset <physmap>
 }
 JOXER="EA E7 91 92 93 94 95 9E 9A 9B A0 AE B0"
 E() { env PATH="$T/bin:$PATH" SERIO_DEVICES="$T/serio" DMI_MODALIAS="$T/dmi" HWDB_DIR="$T/hwdb" \
-          UDEVADM="$T/bin/udevadm" GSETTINGS="$T/bin/gsettings" TOPROW_STATE="$T/state" FIXER_SUDO=env FIX_DIR="$F" "$@"; }
+          UDEVADM="$T/bin/udevadm" SYSTEMD_HWDB="${SDHWDB:-$T/bin/systemd-hwdb}" GSETTINGS="$T/bin/gsettings" TOPROW_STATE="$T/state" FIXER_SUDO=env FIX_DIR="$F" "$@"; }
 gs() { cat "$T/gs/$1.$2"; }
 
 echo "=== detect ==="
@@ -69,6 +81,17 @@ check "overview bound, Super+S kept"       [ "$(gs org.gnome.shell.keybindings t
                 expect "verify after apply: 0"                       0 E "$F/verify.sh"
                 E "$F/apply.sh" >/dev/null 2>&1
 check "a second apply adds nothing twice"  [ "$(gs org.gnome.shell.keybindings toggle-overview)" = "['<Super>s', 'XF86LaunchA']" ]
+
+check "rebuilt with systemd-hwdb update"   grep -qx "systemd-hwdb update" "$T/calls"
+check "never the deprecated udevadm hwdb"  not_grep "udevadm hwdb" "$T/calls"
+reset "$JOXER"; SDHWDB=/nonexistent/systemd-hwdb
+                expect "no systemd-hwdb: apply still works"          0 E "$F/apply.sh"
+check "  falls back to udevadm hwdb --update" grep -qx "udevadm hwdb --update" "$T/calls"
+                expect "  and detect queries through udevadm"        1 E "$F/detect.sh"
+                E "$F/revert.sh" >/dev/null 2>&1
+check "  revert falls back too"            [ "$(grep -c "^udevadm hwdb --update$" "$T/calls")" = 2 ]
+unset SDHWDB
+reset "$JOXER"; E "$F/apply.sh" >/dev/null 2>&1
 
 echo "=== revert ==="
                 expect "revert"                                      0 E "$F/revert.sh"

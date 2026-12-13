@@ -6,6 +6,9 @@ DMI_MODALIAS="${DMI_MODALIAS:-/sys/class/dmi/id/modalias}"
 HWDB_DIR="${HWDB_DIR:-/etc/udev/hwdb.d}"
 HWDB="$HWDB_DIR/61-nightfall-chromebook-lock-key.hwdb"
 UDEVADM="${UDEVADM:-udevadm}"
+# systemd-hwdb does what "udevadm hwdb" did; the udevadm form is deprecated and
+# says so on every update. udevadm stays as the fallback where it is missing.
+SYSTEMD_HWDB="${SYSTEMD_HWDB:-systemd-hwdb}"
 GSETTINGS="${GSETTINGS:-gsettings}"
 STATE="${TOPROW_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/chromebook-fixer/top-row-keys}"
 MARKER="Installed by nightfall-toolkit (chromebook-top-row-keys)"
@@ -26,7 +29,11 @@ has_code() { tr ' ' '\n' <<<"$1" | grep -qx "$2"; }
 lock_key_remapped() {
     local m
     m=$(cat "$DMI_MODALIAS" 2>/dev/null) || return 1
-    "$UDEVADM" hwdb --test="evdev:atkbd:$m" 2>/dev/null | grep -qi "^KEYBOARD_KEY_${LOCK_SCANCODE}="
+    if command -v "$SYSTEMD_HWDB" >/dev/null 2>&1; then
+        "$SYSTEMD_HWDB" query "evdev:atkbd:$m"
+    else
+        "$UDEVADM" hwdb --test="evdev:atkbd:$m"
+    fi 2>/dev/null | grep -qi "^KEYBOARD_KEY_${LOCK_SCANCODE}="
 }
 
 have_gnome() { "$GSETTINGS" get org.gnome.desktop.wm.keybindings toggle-fullscreen >/dev/null 2>&1; }

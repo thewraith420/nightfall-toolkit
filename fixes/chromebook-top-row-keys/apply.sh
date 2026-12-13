@@ -7,9 +7,9 @@ pm=$(physmap) || { echo "no ChromeOS top-row keyboard here (no function_row_phys
 
 if ! lock_key_remapped; then
     echo "mapping the lock key to Lock Screen instead of Sleep (system-wide, also at the login screen)"
-    $SUDO bash -s -- "$HWDB" "$MARKER" "$LOCK_SCANCODE" "$UDEVADM" <<'ROOT'
+    $SUDO bash -s -- "$HWDB" "$MARKER" "$LOCK_SCANCODE" "$UDEVADM" "$SYSTEMD_HWDB" <<'ROOT'
 set -euo pipefail
-HWDB="$1"; MARKER="$2"; CODE="$3"; UDEVADM="$4"
+HWDB="$1"; MARKER="$2"; CODE="$3"; UDEVADM="$4"; SDHWDB="$5"
 install -d -m 0755 "$(dirname "$HWDB")"
 cat > "$HWDB" <<HW
 # $MARKER.
@@ -20,7 +20,7 @@ evdev:atkbd:dmi:bvn*:bvr*:bd*:svnGoogle:pn*:pvr*
  KEYBOARD_KEY_$CODE=coffee
 HW
 chmod 0644 "$HWDB"
-"$UDEVADM" hwdb --update
+if command -v "$SDHWDB" >/dev/null 2>&1; then "$SDHWDB" update; else "$UDEVADM" hwdb --update; fi
 "$UDEVADM" trigger --subsystem-match=input --action=change
 ROOT
 fi
