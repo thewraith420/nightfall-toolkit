@@ -66,7 +66,7 @@ exec "\$@"
 EOF
 chmod +x "$SUDO_STUB"
 
-detect() { env WAYDROID_LXC_CONFIGS="$CFG" "$DETECT"; }
+detect() { env WAYDROID_LXC_CONFIGS="$CFG" PROC_CMDLINE="$PROC" "$DETECT"; }
 apply()  { : > "$SUDO_LOG"
            env FIXER_SUDO="$SUDO_STUB" WAYDROID_LXC_CONFIGS="$CFG" WAYDROID_CMDLINE_SNAPSHOT="$SNAP" \
                PROC_CMDLINE="$PROC" "$APPLY"; }
@@ -77,12 +77,19 @@ revert() { env FIXER_SUDO="$SUDO_STUB" WAYDROID_LXC_CONFIGS="$CFG" WAYDROID_CMDL
 reset_fixture
 expect "fresh config: needed (both bugs present)"      0 detect
 says   "  names the hook bug"                           "/dev/null" detect
-says   "  names the containment gap too"                "does not contain" detect
+says   "  names the containment gap too"                "no private copy is bound" detect
 expect "fresh config: not yet applied"                  1 verify
+# The leak has already happened this boot: say so first, it is what the
+# user is living with.
+chmod 0440 "$PROC"
+lead=$(detect 2>&1 | head -1)
+grep -q "mode 440 now, unreadable" <<<"$lead" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  live leak not the first line (got: $lead)"; }
+chmod 0644 "$PROC"
+lacks  "  readable host copy: no leak claimed"           "mode 644 now" detect
 
 printf 'lxc.hook.post-stop = /bin/true\n' > "$CFG"   # hook already fine, containment missing
 expect "hook already fine, containment missing: still needed" 0 detect
-says   "  only names the containment gap"              "does not contain" detect
+says   "  only names the containment gap"              "no private copy is bound" detect
 lacks  "  does not also claim the hook is broken"       "/dev/null" detect
 expect "  not applied either (half fixed is not applied)" 1 verify
 
@@ -90,14 +97,14 @@ reset_fixture
 echo "lxc.mount.entry = /x proc/cmdline none bind 0 0" >> "$CFG"   # some (non-broken) mount present, hook missing
 expect "containment already present, hook missing: still needed" 0 detect
 says   "  only names the hook bug"                      "/dev/null" detect
-lacks  "  does not also claim containment is missing"   "does not contain" detect
+lacks  "  does not also claim containment is missing"   "no private copy is bound" detect
 
 # ---- the read-only regression: a config carrying it must read as broken ---
 reset_fixture
 printf 'lxc.hook.post-stop = /bin/true\n%s\n' "$BROKEN_LINE" > "$CFG"
 expect "broken read-only mount present: still needed"   0 detect
 says   "  names it specifically, not as a generic gap"  "needs migrating" detect
-lacks  "  does not claim containment is simply missing" "does not contain" detect
+lacks  "  does not claim containment is simply missing" "no private copy is bound" detect
 expect "  and does not read as applied"                 1 verify
 
 # ---- apply fixes both, idempotently, and in ONE escalation ----------------

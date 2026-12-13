@@ -15,28 +15,38 @@ is_broken_ro_mount() { grep -qE 'proc/cmdline[[:space:]]+none[[:space:]]+bind,ro
 FIXER_REPO="${FIXER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 . "$FIXER_REPO/lib/orig-backup.sh"
 
+# Read for its mode only, never its contents: already unreadable to normal
+# users means Android has changed it this boot (see fix.yaml).
+PROC_CMDLINE="${PROC_CMDLINE:-/proc/cmdline}"
+
 FOUND=0
 REPLACED=0
-MSG=""
+HOOK=""; RO=""; OPEN=""
 for f in $CONFIGS; do
     [ -f "$f" ] || continue
     orig_replaced "$f" && ! grep -qF "proc/cmdline" "$f" 2>/dev/null && REPLACED=1
     if grep -q "^lxc.hook.post-stop *= */dev/null" "$f" 2>/dev/null; then
-        MSG+="$f still sets post-stop to /dev/null"$'\n'
-        FOUND=1
+        HOOK+=" $f"; FOUND=1
     fi
     if is_broken_ro_mount "$f"; then
-        MSG+="$f carries the read-only containment mount, which stops the container booting at all - needs migrating"$'\n'
-        FOUND=1
+        RO+=" $f"; FOUND=1
     elif ! grep -qF "proc/cmdline" "$f" 2>/dev/null; then
-        MSG+="$f does not contain the Android container's access to /proc/cmdline"$'\n'
-        FOUND=1
+        OPEN+=" $f"; FOUND=1
     fi
 done
 if [ "$FOUND" = 1 ]; then
-    # The GUI shows only the first line: lead with the cause when it is known.
+    # The GUI shows only the first line: lead with the cause when it is known,
+    # then what the user would notice.
     [ "$REPLACED" = 1 ] && echo "a waydroid update replaced the patched config; apply again"
-    printf '%s' "$MSG"
+    if [ -n "$OPEN" ]; then
+        m=$(stat -c '%a' "$PROC_CMDLINE" 2>/dev/null)
+        if [ -n "$m" ] && [ $(( 8#$m & 4 )) = 0 ]; then
+            echo "the host's /proc/cmdline is mode $m now, unreadable to normal users: Android in Waydroid changed it this boot"
+        fi
+    fi
+    [ -n "$HOOK" ] && echo "Waydroid cannot start again after it stops: post-stop is /dev/null in$HOOK"
+    [ -n "$RO" ] && echo "the read-only /proc/cmdline mount stops the container booting at all, needs migrating:$RO"
+    [ -n "$OPEN" ] && echo "when Waydroid starts, Android can make the host's /proc/cmdline unreadable to normal users until reboot; no private copy is bound over it in$OPEN"
     exit 0
 fi
 # waydroid absent entirely?

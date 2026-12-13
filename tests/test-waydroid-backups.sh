@@ -130,7 +130,8 @@ first "lxc-hook detect without a backup: plain reason, no upgrade claim" "post-s
 # ---- waydroid-usb ------------------------------------------------------------
 ship 1.6.2; printf 'lxc.mount.entry = /dev/zero dev/zero none bind 0 0\n' > "$NODES"
 rm -f "$NODES.chromebook-fixer.orig" "$LXCPY.chromebook-fixer.orig"
-first "usb detect, fresh" "no USB passthrough" "$REPO/fixes/waydroid-usb/detect.sh"
+first "usb detect, fresh" "cannot use USB devices" "$REPO/fixes/waydroid-usb/detect.sh"
+expect "usb detect, fresh: available (an option, not a fault)" 4 "$REPO/fixes/waydroid-usb/detect.sh"
 : > "$SUDO_LOG"
 expect "usb apply" 0 "$REPO/fixes/waydroid-usb/apply.sh"
 holds "usb apply costs one escalation" [ "$(sudo_count)" = 1 ]
@@ -146,11 +147,13 @@ holds "usb re-apply did not add a second bind to config_nodes" [ "$(grep -c dev/
 expect "usb verify after re-apply" 0 "$REPO/fixes/waydroid-usb/verify.sh"
 printf 'lxc.mount.entry = /dev/zero dev/zero none bind 0 0\n# regenerated\n' > "$NODES"
 first "usb detect after waydroid regenerates its config" "regenerated its container config" "$REPO/fixes/waydroid-usb/detect.sh"
+expect "usb detect: passthrough applied then lost is needed" 0 "$REPO/fixes/waydroid-usb/detect.sh"
 expect "usb apply onto the regenerated config" 0 "$REPO/fixes/waydroid-usb/apply.sh"
 says "usb config_nodes backup re-taken from the regenerated file" "# regenerated" cat "$NODES.chromebook-fixer.orig"
 expect "usb revert" 0 "$REPO/fixes/waydroid-usb/revert.sh"
 same "usb revert restores 1.6.3's lxc.py" "$LXCPY" "$(shipped 1.6.3 "$LXCPY")"
 holds "usb revert removes the bind" not grep -q dev/bus/usb "$NODES"
+expect "usb detect after revert: available again, not needed" 4 "$REPO/fixes/waydroid-usb/detect.sh"
 printf 'def nothing():\n    pass\n' > "$LXCPY"; printf 'x\n' > "$NODES"
 expect "usb apply fails loudly when the generator has no make_entry" 1 "$REPO/fixes/waydroid-usb/apply.sh"
 
