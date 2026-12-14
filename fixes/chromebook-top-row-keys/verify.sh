@@ -5,7 +5,7 @@ set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 pm=$(physmap) || exit 1
-lock_key_remapped || exit 1
+[ "$(lock_key_state)" = ok ] || exit 1
 [ -z "$(missing_bindings "$pm")" ] || exit 1
 if grep -qsF "$MARKER" "$HWDB" || [ -s "$STATE" ]; then
     if session_predates_remap; then

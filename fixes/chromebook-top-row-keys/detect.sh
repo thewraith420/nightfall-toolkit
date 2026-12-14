@@ -5,7 +5,10 @@ set -uo pipefail
 
 pm=$(physmap) || exit 1          # not a ChromeOS top-row keyboard
 problems=""
-lock_key_remapped || problems+="the lock key sends Sleep, so pressing it suspends the machine"$'\n'
+case "$(lock_key_state)" in
+    sleep) problems+="the lock key sends Sleep, so pressing it suspends the machine"$'\n' ;;
+    wrong) problems+="the lock key does nothing: it sends KEY_$(lock_key_value | tr a-z A-Z), and GNOME's Lock Screen binding only matches KEY_$(lock_target | tr a-z A-Z) on this system"$'\n' ;;
+esac
 while read -r s k a; do
     [ -n "$s" ] || continue
     case "$a" in

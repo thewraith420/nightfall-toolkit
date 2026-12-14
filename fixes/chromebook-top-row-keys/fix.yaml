@@ -21,6 +21,14 @@ notes: |
   (function_row_physmap) and one of the three is still broken. Each GNOME
   binding is only added if that key is in this keyboard's top row.
 
+  Which key the lock key becomes depends on this system's libxkbcommon. GNOME
+  binds Lock Screen to XF86ScreenSaver and looks the name up ignoring case.
+  Where libxkbcommon also has the newer XF86Screensaver (1.7.0 and 1.13.1 do),
+  that lookup lands on KEY_SCREENSAVER, and the traditional KEY_COFFEE does
+  nothing. Older versions land on KEY_COFFEE. The fix asks libxkbcommon which
+  one, so an install from before this (KEY_COFFEE) reads as needed and Apply
+  updates it. After Apply, log out and back in.
+
   The lock key's scancode (5d) was measured on the HP Chromebook x360 14b
   (JOXER), the only board tested. An F1-F12 layer (Search + top row) is not
   part of this.
