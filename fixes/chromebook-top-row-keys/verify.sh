@@ -8,7 +8,11 @@ pm=$(physmap) || exit 1
 lock_key_remapped || exit 1
 [ -z "$(missing_bindings "$pm")" ] || exit 1
 if grep -qsF "$MARKER" "$HWDB" || [ -s "$STATE" ]; then
-    echo "the lock key locks the screen, and the top row's fullscreen and overview keys work"
+    if session_predates_remap; then
+        echo "applied; the lock key starts working after you log out and back in (this session read the keyboard's keys before the change)"
+    else
+        echo "the lock key locks the screen, and the top row's fullscreen and overview keys work"
+    fi
     exit 0
 fi
 echo "the top row already works, but not because of this fix"

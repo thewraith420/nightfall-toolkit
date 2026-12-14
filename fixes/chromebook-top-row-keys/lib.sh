@@ -36,6 +36,30 @@ lock_key_remapped() {
     fi 2>/dev/null | grep -qi "^KEYBOARD_KEY_${LOCK_SCANCODE}="
 }
 
+# When the running GNOME session started, in epoch seconds (SESSION_START
+# overrides it for tests). Fails when there is no gnome-shell of this user's.
+session_start() {
+    [ -n "${SESSION_START:-}" ] && { echo "$SESSION_START"; return 0; }
+    local pid et
+    pid=$(pgrep -u "$(id -u)" -xo gnome-shell 2>/dev/null) || return 1
+    et=$(ps -o etimes= -p "$pid" 2>/dev/null | tr -d ' ')
+    [ -n "$et" ] || return 1
+    echo $(( $(date +%s) - et ))
+}
+
+# Did the running session start before this fix's remap was written? Then the
+# lock key does nothing in it yet: the desktop's libinput opened the keyboard
+# at login, and libevdev drops any key code the device did not advertise at
+# that moment (KEY_COFFEE was not, KEY_SLEEP was). A "change" uevent does not
+# make it look again; the next login does. Seen on JOXER: verify passed, the
+# kernel sent 152, and GNOME never saw it.
+session_predates_remap() {
+    local s m
+    s=$(session_start) || return 1
+    m=$(stat -c %Y "$HWDB" 2>/dev/null) || return 1
+    [ "$s" -lt "$m" ]
+}
+
 have_gnome() { "$GSETTINGS" get org.gnome.desktop.wm.keybindings toggle-fullscreen >/dev/null 2>&1; }
 bound() {   # bound <schema> <key> <accelerator>
     "$GSETTINGS" get "$1" "$2" 2>/dev/null | grep -qF "'$3'"

@@ -55,7 +55,7 @@ reset() {   # reset <physmap>
 }
 JOXER="EA E7 91 92 93 94 95 9E 9A 9B A0 AE B0"
 E() { env PATH="$T/bin:$PATH" SERIO_DEVICES="$T/serio" DMI_MODALIAS="$T/dmi" HWDB_DIR="$T/hwdb" \
-          UDEVADM="$T/bin/udevadm" SYSTEMD_HWDB="${SDHWDB:-$T/bin/systemd-hwdb}" GSETTINGS="$T/bin/gsettings" TOPROW_STATE="$T/state" FIXER_SUDO=env FIX_DIR="$F" "$@"; }
+          UDEVADM="$T/bin/udevadm" SYSTEMD_HWDB="${SDHWDB:-$T/bin/systemd-hwdb}" SESSION_START="${SS:-9999999999}" GSETTINGS="$T/bin/gsettings" TOPROW_STATE="$T/state" FIXER_SUDO=env FIX_DIR="$F" "$@"; }
 gs() { cat "$T/gs/$1.$2"; }
 
 echo "=== detect ==="
@@ -72,14 +72,23 @@ reset "$JOXER"; touch "$T/nognome"
 out=$(E "$F/detect.sh"); check "not GNOME: only the lock key is reported" [ "$(grep -c . <<<"$out")" = 1 ]
 
 echo "=== apply ==="
-reset "$JOXER"; expect "apply"                                       0 E "$F/apply.sh"
+reset "$JOXER"; out=$(E "$F/apply.sh" 2>&1); check "apply" [ $? = 0 ]
+# libinput in a session that was already running drops the new key code,
+# so the last line (the one the GUI leaves up) must say to log out and in.
+check "apply ends by saying to log out and back in" grep -q "^Log out and back in" <<<"$(tail -1 <<<"$out")"
 check "hwdb maps the lock key to coffee"   grep -q '^ KEYBOARD_KEY_5d=coffee$' "$T/hwdb/61-nightfall-chromebook-lock-key.hwdb"
 check "hwdb matches Google machines only"  grep -q '^evdev:atkbd:dmi:.*svnGoogle' "$T/hwdb/61-nightfall-chromebook-lock-key.hwdb"
 check "fullscreen bound"                   grep -q "'XF86FullScreen'" "$T/gs/org.gnome.desktop.wm.keybindings.toggle-fullscreen"
 check "overview bound, Super+S kept"       [ "$(gs org.gnome.shell.keybindings toggle-overview)" = "['<Super>s', 'XF86LaunchA']" ]
                 expect "after apply: not needed"                     1 E "$F/detect.sh"
                 expect "verify after apply: 0"                       0 E "$F/verify.sh"
+check "  session started after the remap: says it works" grep -q "lock key locks the screen" <<<"$(E "$F/verify.sh")"
+SS=0;           expect "  session older than the remap: still 0 (applied)" 0 E "$F/verify.sh"
+check "  ... and says to log out and back in" grep -q "after you log out and back in" <<<"$(E "$F/verify.sh")"
+unset SS
                 E "$F/apply.sh" >/dev/null 2>&1
+out=$(E "$F/apply.sh" 2>&1)
+check "a second apply, remap already there: no log-out notice" not_grep "Log out" <<<"$out"
 check "a second apply adds nothing twice"  [ "$(gs org.gnome.shell.keybindings toggle-overview)" = "['<Super>s', 'XF86LaunchA']" ]
 
 check "rebuilt with systemd-hwdb update"   grep -qx "systemd-hwdb update" "$T/calls"
