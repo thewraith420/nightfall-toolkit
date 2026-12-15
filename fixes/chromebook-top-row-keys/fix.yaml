@@ -13,7 +13,8 @@ description: |
   - the overview key (the one with stacked windows) does nothing either.
 
   This maps the lock key to Lock Screen in the system keyboard database, so
-  it locks everywhere, including the login screen, and adds GNOME bindings
+  it no longer suspends anywhere. It locks a logged-in session; at the login
+  screen with nobody logged in there is nothing to lock. It also adds GNOME bindings
   for the fullscreen and overview keys in your own settings. Existing
   bindings are kept; revert removes only what this added.
 notes: |

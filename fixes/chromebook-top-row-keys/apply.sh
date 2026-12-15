@@ -10,7 +10,7 @@ if [ "$(lock_key_state)" != ok ]; then
     wrote=1
     key=$(lock_target)
     cur=$(lock_key_value)
-    echo "mapping the lock key to Lock Screen (KEY_${key^^}) instead of ${cur:+KEY_${cur^^}}${cur:-Sleep} (system-wide, also at the login screen)"
+    echo "mapping the lock key to Lock Screen (KEY_${key^^}) instead of ${cur:+KEY_${cur^^}}${cur:-Sleep} (system-wide)"
     $SUDO bash -s -- "$HWDB" "$MARKER" "$LOCK_SCANCODE" "$UDEVADM" "$SYSTEMD_HWDB" "$key" <<'ROOT'
 set -euo pipefail
 HWDB="$1"; MARKER="$2"; CODE="$3"; UDEVADM="$4"; SDHWDB="$5"; KEY="$6"
@@ -43,5 +43,5 @@ done < <(missing_bindings "$pm")
 # now, but a desktop that was already running dropped it (see
 # session_predates_remap in lib.sh), whichever desktop it is.
 if [ -n "$wrote" ]; then
-    echo "Log out and back in for the lock key to work: the desktop read the keyboard's keys when this session started. A reboot does it too, and also covers the login screen."
+    echo "Log out and back in for the lock key to work: the desktop read the keyboard's keys when this session started. A reboot does it too."
 fi
