@@ -801,11 +801,14 @@ tar xzf "$tarball" -C "$install_root" -T "$members" \
 
 [ -f "$boot/vmlinuz-$release" ]      || { echo "error: vmlinuz-$release missing after extract" >&2; exit 1; }
 [ -d "$modules/$release" ]           || { echo "error: modules for $release missing after extract" >&2; exit 1; }
+# find, not chmod -R: fakeroot does not see the recursive chmod of the uutils
+# coreutils on Ubuntu 26.04, so the ownership test failed there though the real
+# modes were right.
 # Only as root: tests run this step unprivileged, where every file is the
 # caller's own anyway.
 [ "$(id -u)" = 0 ] && for f in "$boot/vmlinuz-$release" "$boot/System.map-$release" "$boot/config-$release" "$modules/$release"; do
     [ -e "$f" ] || continue
-    chown -R root:root "$f" && chmod -R go-w "$f" || {
+    chown -R root:root "$f" && find "$f" ! -type l -exec chmod go-w {} + || {
         echo "error: could not make $f root-owned" >&2; exit 1; }
 done
 sync
