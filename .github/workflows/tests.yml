@@ -53,6 +53,8 @@ jobs:
         run: ./tests/test-lid-closed-touch-wake.sh
       - name: chromebook-top-row-keys (lock key, GNOME bindings, revert keeps user's own)
         run: ./tests/test-chromebook-top-row-keys.sh
+      - name: desktop-icons-per-orientation (DING keeps a place per screen layout)
+        run: ./tests/test-desktop-icons-per-orientation.sh
       - name: Waydroid LXC hook (post-stop fix + proc/cmdline containment)
         run: ./tests/test-waydroid-lxc-hook.sh
       - name: Waydroid fixes across a package upgrade (backups follow the installed version)

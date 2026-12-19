@@ -1,0 +1,21 @@
+id: desktop-icons-per-orientation
+category: display
+name: Desktop icons keep separate places for landscape and portrait
+risk: low
+reverts_cleanly: true
+applies_to: {}
+description: |
+  Desktop Icons NG (DING) saves one position per icon. Move an icon while the
+  screen is in portrait and its landscape position is gone. This saves a
+  position for each screen size, so each orientation keeps its own layout. An
+  icon with no position for the current one uses its last saved one, as before.
+danger: |
+  This edits one of Desktop Icons NG's files and adds another. On Ubuntu that
+  is the system copy (GNOME will not load a copy of it from your home folder),
+  so it asks for your password. If the desktop icons disappear afterwards,
+  revert and log out again.
+notes: |
+  Offered as available on machines with an accelerometer. The original file is
+  kept as fileItem.js.chromebook-fixer.orig. A package update replaces DING's
+  files and removes the change; apply it again. It takes effect at the next
+  login. "Arrange Icons" and hiding hidden files still forget both layouts.
